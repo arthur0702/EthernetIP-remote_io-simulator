@@ -1,0 +1,33 @@
+# Multi-device simulator configuration (example)
+# Use different local IPs (e.g. via virtual loopback NICs) when running on standard ports 44818/2222,
+# or override ports for local development testing.
+
+eds_dir: "eds"
+
+devices:
+  - model: ADAM-6117EI
+    host: 127.0.0.1
+    encap_port: 44818
+    io_port: 2222
+    serial_number: 0x61170001
+    channels:
+      0: { ai_range: "±10V", waveform: "sine", amplitude: 5.0, frequency_hz: 0.5 }
+      1: { ai_range: "4~20mA", waveform: "static", value: 12.0 }
+
+  - model: ADAM-6150EI
+    host: 127.0.0.2
+    encap_port: 44818
+    io_port: 2222
+    serial_number: 0x61500001
+
+  - model: ADAM-6151EI
+    host: 127.0.0.3
+    encap_port: 44818
+    io_port: 2222
+    serial_number: 0x61510001
+
+  - model: ADAM-6156EI
+    host: 127.0.0.4
+    encap_port: 44818
+    io_port: 2222
+    serial_number: 0x61560001

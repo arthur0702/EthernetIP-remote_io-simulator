@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ADAM-6100EI EtherNet/IP 模擬器控制面板</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --orange: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.35rem; color: var(--accent); }
+    .sub { font-size: 0.85rem; color: var(--muted); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(540px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .title { font-size: 1.1rem; font-weight: 600; }
+    .leds { display: flex; gap: 12px; align-items: center; font-size: 0.8rem; }
+    .led {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #475569;
+      display: inline-block;
+    }
+    .dot.green-ON { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .dot.green-FLASH { background: var(--green); animation: blink 0.8s infinite; }
+    .dot.orange-ON { background: var(--orange); box-shadow: 0 0 8px var(--orange); }
+    .dot.orange-FLASH { background: var(--orange); animation: blink 0.5s infinite; }
+    @keyframes blink { 50% { opacity: 0.2; } }
+    .toolbar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 0.85rem;
+      flex-wrap: wrap;
+    }
+    select, input, button {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 8px;
+      font-size: 0.82rem;
+    }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    button.warn { border-color: var(--red); color: #fca5a5; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { padding: 6px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 500; }
+    .dio-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .bit-btn {
+      padding: 8px 4px;
+      text-align: center;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    .bit-btn.on {
+      background: rgba(34, 197, 94, 0.2);
+      border-color: var(--green);
+      color: #86efac;
+      font-weight: 600;
+    }
+    .do-lamp {
+      padding: 8px 4px;
+      text-align: center;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .do-lamp.on {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: var(--orange);
+      color: #fde68a;
+      font-weight: 600;
+    }
+    .hex-bar {
+      margin-top: 10px;
+      font-family: Consolas, monospace;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ADAM-6100EI EtherNet/IP 模擬器控制面板</h1>
+      <div class="sub">支援 ADAM-6117EI / 6150EI / 6151EI / 6156EI 即時監控與訊號注入</div>
+    </div>
+    <div class="sub" id="poll-status">連線中...</div>
+  </header>
+
+  <div class="grid" id="devices-grid"></div>
+
+  <script>
+    const RANGES = ["±150mV", "±500mV", "±1V", "±5V", "±10V", "±20mA", "0~20mA", "4~20mA"];
+    const WAVEFORMS = ["static", "sine", "ramp", "noise"];
+    const FAULTS = ["none", "over_range", "under_range", "open_wire"];
+
+    async function postJson(url, body) {
+      await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      await refresh();
+    }
+
+    function renderAI(dev, idx) {
+      const rows = dev.channels.map(ch => `
+        <tr>
+          <td>AI${ch.ch}</td>
+          <td>
+            <select onchange="postJson('/api/devices/${idx}/ai/${ch.ch}', {ai_range: this.value})">
+              ${RANGES.map(r => `<option value="${r}" ${r === ch.range ? "selected" : ""}>${r}</option>`).join("")}
+            </select>
+          </td>
+          <td>
+            <select onchange="postJson('/api/devices/${idx}/ai/${ch.ch}', {waveform: this.value})">
+              ${WAVEFORMS.map(w => `<option value="${w}" ${w === ch.waveform ? "selected" : ""}>${w}</option>`).join("")}
+            </select>
+          </td>
+          <td>
+            <input type="number" step="0.1" style="width:72px" value="${ch.eng_value}"
+              onchange="postJson('/api/devices/${idx}/ai/${ch.ch}', {waveform: 'static', value: parseFloat(this.value)})" />
+          </td>
+          <td>
+            <select onchange="postJson('/api/devices/${idx}/ai/${ch.ch}', {fault: this.value})">
+              ${FAULTS.map(f => `<option value="${f}" ${f === ch.fault ? "selected" : ""}>${f}</option>`).join("")}
+            </select>
+          </td>
+          <td style="font-family:Consolas,monospace">${ch.raw_count}</td>
+        </tr>
+      `).join("");
+
+      return `
+        <table>
+          <thead>
+            <tr><th>通道</th><th>量程</th><th>波形</th><th>目標值</th><th>故障注入</th><th>Raw Count</th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
+    function renderDIO(dev, idx) {
+      let html = "";
+      if (dev.di && dev.di.length > 0) {
+        html += `<div class="sub" style="margin-top:6px">Digital Input (點擊切換狀態)</div><div class="dio-grid">`;
+        html += dev.di.map((v, ch) =>
+          `<button class="bit-btn ${v ? "on" : ""}" onclick="postJson('/api/devices/${idx}/di/${ch}', {state: ${!v}})">DI${ch}<br/>${v ? "1" : "0"}</button>`
+        ).join("");
+        html += `</div>`;
+      }
+      if (dev.do && dev.do.length > 0) {
+        html += `<div class="sub" style="margin-top:10px">Digital Output (由 Scanner 寫入)</div><div class="dio-grid">`;
+        html += dev.do.map((v, ch) =>
+          `<div class="do-lamp ${v ? "on" : ""}">DO${ch}<br/>${v ? "ON" : "OFF"}</div>`
+        ).join("");
+        html += `</div>`;
+      }
+      return html;
+    }
+
+    function renderCard(dev, idx) {
+      const statusCls = `green-${dev.led.status_green}`;
+      const comCls = `orange-${dev.led.com_orange}`;
+      const body = dev.channels ? renderAI(dev, idx) : renderDIO(dev, idx);
+      return `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="title">${dev.model} <span class="sub">(${dev.host}:${dev.encap_port})</span></div>
+              <div class="sub">ProductCode: ${dev.product_code} | Watchdog: ${dev.watchdog_tripped ? "TRIPPED" : "OK"}</div>
+            </div>
+            <div class="leds">
+              <span class="led"><span class="dot ${statusCls}"></span>Status</span>
+              <span class="led"><span class="dot ${comCls}"></span>COM</span>
+            </div>
+          </div>
+          <div class="toolbar">
+            <span>模式:</span>
+            <select onchange="postJson('/api/devices/${idx}/mode', {mode: this.value})">
+              ${["normal", "init", "error"].map(m => `<option value="${m}" ${m === dev.mode ? "selected" : ""}>${m}</option>`).join("")}
+            </select>
+            <button class="warn" onclick="postJson('/api/devices/${idx}/watchdog', {})">觸發 Watchdog / FSV</button>
+          </div>
+          ${body}
+          <div class="hex-bar">Assem101 (O→T): 0x${dev.assem101_hex} &nbsp;|&nbsp; Assem102 (T→O): 0x${dev.assem102_hex}</div>
+        </div>
+      `;
+    }
+
+    let editing = false;
+    document.addEventListener("focusin", e => { if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") editing = true; });
+    document.addEventListener("focusout", () => { editing = false; });
+
+    async function refresh() {
+      if (editing) return;
+      try {
+        const res = await fetch("/api/devices");
+        const data = await res.json();
+        document.getElementById("devices-grid").innerHTML = data.devices.map(renderCard).join("");
+        document.getElementById("poll-status").textContent = `已連線 (${data.devices.length} 台模擬裝置) • ${new Date().toLocaleTimeString()}`;
+      } catch (err) {
+        document.getElementById("poll-status").textContent = "無法連線至模擬器 API";
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 800);
+  </script>
+</body>
+</html>
